@@ -143,7 +143,7 @@ installer copies to the VM (Envoy Gateway, KServe, LWS, OpenTelemetry
 operator). They are vendored for reproducibility; the preflight fails if any
 is missing.
 
-The two NAI charts (`nai-core` and `nai-operators` 2.8.0) are covered by the
+The two NAI charts (`nai-core` and `nai-operators` 2.8.1) are covered by the
 Nutanix EULA and are **not part of this repository**. The preflight reads the
 index of the official Nutanix Helm repository (the same `index.yaml` that
 `helm repo add ntnx-charts https://nutanix.github.io/helm-releases` uses),
@@ -186,6 +186,10 @@ Also verified: the KServe controllers (RawDeployment mode) come up after the
 install, and the `bundle_path_on_host` import command imports an image
 archive into the RKE2 containerd (tested with a small archive, not with a
 full NAI bundle).
+
+NAI 2.8.1: the clean installation in the default `selfsigned` mode was run
+again on 2026-11-09 (0 failed, all NAI components at `v2.8.1`). The other
+scenarios in the table were last run with NAI 2.8.0.
 
 Not verified: a full NAI image bundle end to end, model deployment on GPU
 nodes, and any hypervisor-specific behaviour, since the installer never

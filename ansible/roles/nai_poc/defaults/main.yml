@@ -56,10 +56,10 @@ minio_namespace: minio-system
 deploy_nai_labs: false
 
 # --- Optional air-gap image bundle already present on the VM --------------------
-bundle_path_on_host: /opt/nai/nai-v2.8.0.tar
+bundle_path_on_host: /opt/nai/nai-v2.8.1.tar
 
 # --- Pinned versions (change only deliberately) -------------------------------
-nai_version: 2.8.0
+nai_version: 2.8.1
 # Explicit RKE2 release tag. The RKE2 release channel service (update.rke2.io)
 # is not relied upon so that installs stay reproducible.
 rke2_version: v1.35.8+rke2r1
