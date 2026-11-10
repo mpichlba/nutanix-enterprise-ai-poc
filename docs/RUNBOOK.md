@@ -1,6 +1,6 @@
-# Nutanix Enterprise AI 2.8 PoC — Runbook
+# Nutanix Enterprise AI 2.8.1 PoC — Runbook
 
-Operational reference for the single-node NAI 2.8 installation produced by
+Operational reference for the single-node NAI 2.8.1 installation produced by
 this repository. It covers what the installer leaves on the VM, how to reach
 each component, and the commands you need on day two. VM provisioning and
 external networking are outside the scope of the installer.

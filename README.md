@@ -1,14 +1,14 @@
-# Nutanix Enterprise AI 2.8 PoC installer
+# Nutanix Enterprise AI 2.8.1 PoC installer
 
 [![CI](https://github.com/marco-fabbri/nutanix-enterprise-ai-poc/actions/workflows/ci.yml/badge.svg)](https://github.com/marco-fabbri/nutanix-enterprise-ai-poc/actions/workflows/ci.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04_LTS-E95420?logo=ubuntu&logoColor=white)
 ![Ansible](https://img.shields.io/badge/Ansible-playbook-EE0000?logo=ansible&logoColor=white)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes-RKE2_1.35-326CE5?logo=kubernetes&logoColor=white)
-![NAI](https://img.shields.io/badge/Nutanix_Enterprise_AI-2.8-024DA1)
+![NAI](https://img.shields.io/badge/Nutanix_Enterprise_AI-2.8.1-024DA1)
 ![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 
 One Ansible playbook that turns an existing **Ubuntu 24.04 VM** into a
-**single-node Nutanix Enterprise AI (NAI) 2.8 proof of concept**: Kubernetes
+**single-node Nutanix Enterprise AI (NAI) 2.8.1 proof of concept**: Kubernetes
 (RKE2), storage, the operators NAI depends on, NAI itself and HTTPS access.
 Nothing in this repository talks to a hypervisor. The VM can live on Nutanix
 AHV, VMware, KVM, a public cloud or a workstation, as long as SSH reaches it.

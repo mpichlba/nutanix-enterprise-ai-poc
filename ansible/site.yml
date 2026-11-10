@@ -1,6 +1,6 @@
 ---
 # =============================================================================
-# Nutanix Enterprise AI 2.8 single-node PoC installer
+# Nutanix Enterprise AI 2.8.1 single-node PoC installer
 # Runs against an existing Ubuntu 24.04 VM listed in inventory.ini.
 # =============================================================================
 
