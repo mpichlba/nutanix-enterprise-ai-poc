@@ -46,26 +46,29 @@ minio_namespace: minio-system
 
 # --- NAI Labs (Chat / Talk To My Data / Agent apps, preview) ----------------------
 # Lets you try an endpoint from the console. Off by default as in the chart;
-# needs about 0.5 vCPU and 2 GiB more on the node.
+# needs about 0.5 vCPU and 2 GiB more on the node. On NAI 2.9 it also
+# switches the NAI Labs semantic router (1 vCPU, 2 GiB), which the chart
+# would otherwise enable by default.
 deploy_nai_labs: false
 
 # --- Optional air-gap image bundle already present on the VM --------------------
-bundle_path_on_host: /opt/nai/nai-v2.8.0.tar
+bundle_path_on_host: /opt/nai/nai-v2.9.0.tar
 
 # --- Pinned versions (change only deliberately) -------------------------------
-nai_version: 2.8.0
+nai_version: 2.9.0
 # Explicit RKE2 release tag. The RKE2 release channel service (update.rke2.io)
 # is not relied upon so that installs stay reproducible.
-rke2_version: v1.35.8+rke2r1
+rke2_version: v1.36.7+rke2r1
 helm_version: v4.0.5
-cert_manager_version: v1.19.3
-cnpg_version: 0.28.0
+cert_manager_version: v1.20.3
+cnpg_version: 0.29.0
 local_path_provisioner_version: v0.0.28
 nfs_provisioner_chart_version: 4.0.18
-prometheus_stack_chart_version: 82.13.6
-envoy_gateway_chart_version: v1.8.1
+prometheus_stack_chart_version: 87.16.0
+envoy_gateway_chart_version: v1.10.0
 kserve_chart_version: v0.19.0
-lws_chart_version: 0.8.0
+lws_chart_version: 0.10.0
+kai_scheduler_chart_version: v0.17.0
 otel_operator_chart_version: 0.114.1
 
 # --- Paths -------------------------------------------------------------------------
@@ -102,4 +105,5 @@ required_chart_files:
   - "kserve-resources-{{ kserve_chart_version }}.tgz"
   - "kserve-llmisvc-resources-{{ kserve_chart_version }}.tgz"
   - "lws-{{ lws_chart_version }}.tgz"
+  - "kai-scheduler-{{ kai_scheduler_chart_version }}.tgz"
   - "opentelemetry-operator-{{ otel_operator_chart_version }}.tgz"

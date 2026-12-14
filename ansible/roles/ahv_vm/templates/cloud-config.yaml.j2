@@ -1,0 +1,78 @@
+#cloud-config
+# {{ ansible_managed }}
+# Ubuntu 24.04 cloud image on Nutanix AHV: first-boot configuration for
+# {{ vm_name }}. cloud-init applies it once, on the first boot only.
+
+hostname: {{ vm_hostname | to_json }}
+{% if vm_fqdn | length > 0 %}
+fqdn: {{ vm_fqdn | to_json }}
+{% endif %}
+manage_etc_hosts: true
+timezone: {{ vm_timezone | to_json }}
+locale: {{ vm_locale | to_json }}
+keyboard:
+  layout: {{ vm_keyboard_layout | to_json }}
+
+# Local user with password. Listing `users` without `default` also drops the
+# image's default `ubuntu` account.
+users:
+  - name: {{ vm_user_name | to_json }}
+    gecos: {{ vm_user_gecos | to_json }}
+    groups: [adm, sudo]
+    shell: /bin/bash
+    lock_passwd: false
+    passwd: {{ vm_user_password_crypted | to_json }}
+{% if vm_user_sudo | length > 0 %}
+    sudo: {{ vm_user_sudo | to_json }}
+{% endif %}
+{% if vm_authorized_keys | length > 0 %}
+    ssh_authorized_keys:
+{% for key in vm_authorized_keys %}
+      - {{ key | trim | to_json }}
+{% endfor %}
+{% endif %}
+ssh_pwauth: {{ vm_ssh_password_auth | bool | to_json }}
+disable_root: true
+
+{% if vm_ntp_servers | length > 0 %}
+ntp:
+  enabled: true
+  ntp_client: systemd-timesyncd
+  servers: {{ vm_ntp_servers | to_json }}
+
+{% endif %}
+{% if vm_network_mode == 'static' %}
+# Static address: replace the DHCP configuration cloud-init rendered on the
+# first boot and keep cloud-init from rewriting it on later boots.
+write_files:
+  - path: /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+    permissions: '0644'
+    content: |
+      network: {config: disabled}
+  - path: /etc/netplan/50-cloud-init.yaml
+    permissions: '0600'
+    content: |
+      network:
+        version: 2
+        ethernets:
+          primary:
+            match:
+              name: "en*"
+            dhcp4: false
+            dhcp6: false
+            addresses: [{{ (vm_ip ~ '/' ~ vm_ip_prefix) | to_json }}]
+            routes:
+              - to: default
+                via: {{ vm_gateway | to_json }}
+            nameservers:
+              addresses: {{ vm_dns_servers | to_json }}
+{% if vm_dns_search | length > 0 %}
+              search: {{ vm_dns_search | to_json }}
+{% endif %}
+
+runcmd:
+  - [netplan, apply]
+
+{% endif %}
+package_update: false
+final_message: "cloud-init finished after $UPTIME seconds"

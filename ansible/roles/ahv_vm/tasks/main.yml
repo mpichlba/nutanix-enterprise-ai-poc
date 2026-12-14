@@ -1,0 +1,192 @@
+---
+# =============================================================================
+# ahv_vm - Create the Ubuntu 24.04 VM on Nutanix AHV
+#
+# All Prism Central calls run on the Ansible computer (delegate_to localhost);
+# the host itself is contacted only once the VM is up. An existing VM with the
+# same name is left as it is (cloud-init configures a VM on its first boot
+# only), so re-runs are safe.
+# =============================================================================
+
+- name: Check Prism Central and placement inputs
+  ansible.builtin.assert:
+    that:
+      - nutanix_host | default('') | length > 0
+      - nutanix_username | default('') | length > 0
+      - nutanix_password | default('') | length > 0
+      - vm_cluster_name | default('') | length > 0
+      - vm_subnet_name | default('') | length > 0
+    fail_msg: >-
+      deploy_vm=true needs nutanix_host, nutanix_username, nutanix_password
+      (Prism Central), vm_cluster_name and vm_subnet_name in inventory.ini.
+
+- name: Check the VM address and network mode
+  ansible.builtin.assert:
+    that:
+      - ansible_host is match('^\d{1,3}(\.\d{1,3}){3}$')
+      - vm_network_mode in ['static', 'ipam']
+    fail_msg: >-
+      ansible_host must be the IPv4 address the new VM gets (got '{{ ansible_host }}'),
+      and vm_network_mode must be static or ipam (got '{{ vm_network_mode }}').
+
+- name: Check static network inputs
+  ansible.builtin.assert:
+    that:
+      - vm_gateway | default('') is match('^\d{1,3}(\.\d{1,3}){3}$')
+      - vm_ip_prefix | int >= 1
+      - vm_ip_prefix | int <= 32
+      - vm_dns_servers | length > 0
+    fail_msg: "vm_network_mode=static needs vm_gateway, vm_ip_prefix and at least one entry in vm_dns_servers."
+  when: vm_network_mode == 'static'
+
+- name: Check the local user password
+  ansible.builtin.assert:
+    that: >-
+      vm_user_password_hash | length > 0 or
+      (vm_user_password | default('') | length > 0 and vm_user_password != 'CHANGE_ME')
+    fail_msg: "Set vm_user_password (or vm_user_password_hash) in inventory.ini for the local user {{ vm_user_name }}."
+
+# Fixed here, before any delegate_to: the Prism Central tasks run with the
+# connection settings of localhost.
+- name: Prepare address, password hash and SSH keys for the cloud-config
+  ansible.builtin.set_fact:
+    vm_ip: "{{ ansible_host }}"
+    vm_user_password_crypted: >-
+      {{ vm_user_password_hash if vm_user_password_hash | length > 0
+         else vm_user_password | password_hash('sha512', vm_user_password_salt) }}
+    vm_authorized_keys: "{{ vm_ssh_authorized_keys | map('trim') | select | list }}"
+  no_log: false
+
+- name: Check that Ansible can log in with an SSH key afterwards
+  ansible.builtin.assert:
+    that: vm_authorized_keys | length > 0
+    fail_msg: >-
+      No SSH public key for {{ vm_user_name }}: {{ vm_ssh_public_key_file }} was not found.
+      Set vm_ssh_public_key_file or vm_ssh_authorized_keys; Ansible and the
+      installer log in with a key, the password is for you.
+
+- name: Talk to Prism Central
+  delegate_to: localhost
+  module_defaults:
+    nutanix.ncp.ntnx_vms_info: &prism_central
+      nutanix_host: "{{ nutanix_host }}"
+      nutanix_port: "{{ nutanix_port }}"
+      nutanix_username: "{{ nutanix_username }}"
+      nutanix_password: "{{ nutanix_password }}"
+      validate_certs: "{{ nutanix_validate_certs }}"
+    nutanix.ncp.ntnx_images_info: *prism_central
+    nutanix.ncp.ntnx_images: *prism_central
+    nutanix.ncp.ntnx_vms: *prism_central
+  block:
+    - name: Look up VM {{ vm_name }}
+      nutanix.ncp.ntnx_vms_info:
+        filter:
+          vm_name: "{{ vm_name }}"
+      register: vm_lookup
+
+    - name: Keep exact name matches only
+      ansible.builtin.set_fact:
+        vm_existing: "{{ vm_lookup.response.entities | default([]) | selectattr('spec.name', 'equalto', vm_name) | list }}"
+
+    - name: Fail on duplicate VM names
+      ansible.builtin.assert:
+        that: vm_existing | length <= 1
+        fail_msg: "Prism Central has {{ vm_existing | length }} VMs named {{ vm_name }}; rename or remove the extra ones."
+
+    - name: Create the VM
+      when: vm_existing | length == 0
+      block:
+        - name: Look up image {{ vm_image_name }}
+          nutanix.ncp.ntnx_images_info:
+            filter:
+              name: "{{ vm_image_name }}"
+          register: vm_image_lookup
+
+        - name: Import the Ubuntu cloud image into Prism Central
+          nutanix.ncp.ntnx_images:
+            state: present
+            name: "{{ vm_image_name }}"
+            desc: "Ubuntu 24.04 server cloud image ({{ vm_image_url }})"
+            image_type: DISK_IMAGE
+            source_uri: "{{ vm_image_url }}"
+            wait: true
+          when: >-
+            vm_image_lookup.response.entities | default([])
+            | selectattr('spec.name', 'equalto', vm_image_name) | list | length == 0
+
+        - name: Create a private temporary file for the cloud-config
+          ansible.builtin.tempfile:
+            state: file
+            suffix: .cloud-config.yaml
+          register: vm_cloud_config_file
+
+        - name: Render cloud-config and create the VM
+          block:
+            - name: Render the cloud-config
+              ansible.builtin.template:
+                src: cloud-config.yaml.j2
+                dest: "{{ vm_cloud_config_file.path }}"
+                mode: '0600'
+
+            - name: Create VM {{ vm_name }} from the cloud image
+              nutanix.ncp.ntnx_vms:
+                state: present
+                name: "{{ vm_name }}"
+                desc: "{{ vm_description }}"
+                cluster:
+                  name: "{{ vm_cluster_name }}"
+                vcpus: "{{ vm_num_sockets }}"
+                cores_per_vcpu: "{{ vm_cores_per_socket }}"
+                memory_gb: "{{ vm_memory_gb }}"
+                boot_config:
+                  boot_type: "{{ vm_boot_type }}"
+                networks: "{{ [vm_nic | combine({'private_ip': vm_ip}) if vm_network_mode == 'ipam' else vm_nic] }}"
+                disks:
+                  - type: DISK
+                    bus: SCSI
+                    size_gb: "{{ vm_disk_size_gb }}"
+                    clone_image:
+                      name: "{{ vm_image_name }}"
+                guest_customization:
+                  type: cloud_init
+                  script_path: "{{ vm_cloud_config_file.path }}"
+                  is_overridable: false
+                wait: true
+              vars:
+                vm_nic:
+                  is_connected: true
+                  subnet:
+                    name: "{{ vm_subnet_name }}"
+              register: vm_created
+          always:
+            - name: Remove the temporary cloud-config (it holds the password hash)
+              ansible.builtin.file:
+                path: "{{ vm_cloud_config_file.path }}"
+                state: absent
+
+    - name: Power on the existing VM
+      nutanix.ncp.ntnx_vms:
+        state: power_on
+        vm_uuid: "{{ vm_existing[0].metadata.uuid }}"
+      when:
+        - vm_existing | length == 1
+        - vm_existing[0].status.resources.power_state | default('ON') != 'ON'
+
+- name: Note that an existing VM keeps its configuration
+  ansible.builtin.debug:
+    msg: >-
+      VM {{ vm_name }} already exists in Prism Central and was not changed.
+      cloud-config changes apply only to newly created VMs.
+  when: vm_existing | length == 1
+
+- name: Wait until the VM accepts SSH logins
+  ansible.builtin.wait_for_connection:
+    delay: 15
+    timeout: "{{ vm_boot_timeout }}"
+
+- name: Wait for cloud-init to finish
+  ansible.builtin.command: cloud-init status --wait
+  register: vm_cloud_init_status
+  changed_when: false
+  # 2 = finished with recoverable errors (e.g. a deprecated key); the VM is usable.
+  failed_when: vm_cloud_init_status.rc not in [0, 2]

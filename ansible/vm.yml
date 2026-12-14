@@ -1,0 +1,14 @@
+---
+# =============================================================================
+# Optional: create the Ubuntu 24.04 VM on Nutanix AHV (deploy_vm=true)
+# Runs on its own with `./deploy.sh vm`, and as the first step of site.yml.
+# =============================================================================
+
+- name: Create the Ubuntu VM on Nutanix AHV
+  hosts: nai_nodes
+  become: false
+  gather_facts: false
+  tags: [vm]
+  roles:
+    - role: ahv_vm
+      when: deploy_vm | default(false) | bool

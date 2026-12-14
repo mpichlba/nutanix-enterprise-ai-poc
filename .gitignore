@@ -31,3 +31,6 @@ __pycache__/
 
 # Local AI-agent conventions, not part of the project
 AGENTS.md
+
+# Copies and backups of the filled inventory (they hold credentials too)
+inventory.ini.*

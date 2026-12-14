@@ -4,3 +4,6 @@ collections:
     version: ">=1.5.0"
   - name: community.general
     version: ">=8.0.0"
+  # Only for creating the VM on AHV (deploy_vm=true, ./deploy.sh vm)
+  - name: nutanix.ncp
+    version: ">=1.9.0"

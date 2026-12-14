@@ -4,6 +4,7 @@
 #   ./deploy.sh install [ansible-playbook options]   full installation (default)
 #   ./deploy.sh check                                preflight checks only
 #   ./deploy.sh ping                                 SSH + sudo connectivity test
+#   ./deploy.sh vm                                   create the VM on Nutanix AHV
 #
 # Extra arguments go straight to ansible-playbook, e.g.:
 #   ./deploy.sh install --tags nai,ingress
@@ -15,14 +16,14 @@ INVENTORY="$REPO_ROOT/inventory.ini"
 PLAYBOOK="$REPO_ROOT/ansible/site.yml"
 export ANSIBLE_CONFIG="$REPO_ROOT/ansible/ansible.cfg"
 
-usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; }
 
 command_arg="${1:-install}"
 if [ "$#" -gt 0 ]; then shift; fi
 
 case "$command_arg" in
   -h|--help|help) usage; exit 0 ;;
-  install|check|ping) ;;
+  install|check|ping|vm) ;;
   *) echo "Unknown command: $command_arg" >&2; usage >&2; exit 2 ;;
 esac
 
@@ -42,7 +43,7 @@ for bin in ansible-playbook ansible ansible-galaxy; do
 done
 
 installed=$(ansible-galaxy collection list 2>/dev/null || true)
-for c in ansible.posix community.general; do
+for c in ansible.posix community.general nutanix.ncp; do
   if ! grep -q "^$c " <<<"$installed"; then
     echo "==> Installing required Ansible collections"
     ansible-galaxy collection install -r "$REPO_ROOT/requirements.yml"
@@ -58,6 +59,9 @@ case "$command_arg" in
     ;;
   check)
     exec ansible-playbook -i "$INVENTORY" "$PLAYBOOK" --tags preflight "$@"
+    ;;
+  vm)
+    exec ansible-playbook -i "$INVENTORY" "$REPO_ROOT/ansible/vm.yml" -e deploy_vm=true "$@"
     ;;
   install)
     exec ansible-playbook -i "$INVENTORY" "$PLAYBOOK" "$@"

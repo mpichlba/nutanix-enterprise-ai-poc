@@ -1,9 +1,10 @@
-# Nutanix Enterprise AI 2.8 PoC — Runbook
+# Nutanix Enterprise AI 2.9 PoC — Runbook
 
-Operational reference for the single-node NAI 2.8 installation produced by
+Operational reference for the single-node NAI 2.9 installation produced by
 this repository. It covers what the installer leaves on the VM, how to reach
-each component, and the commands you need on day two. VM provisioning and
-external networking are outside the scope of the installer.
+each component, and the commands you need on day two. External networking
+is outside the scope of the installer; VM provisioning is covered only for
+Nutanix AHV, by the optional `ahv_vm` role (section 1.3).
 
 Placeholders: `<VM_IP>` is the VM address (`ansible_host`), `<SSH_USER>` the
 account in the inventory, `<NAI_URL>` the address printed at the end of the
@@ -34,13 +35,32 @@ sudo -k -n true && echo "passwordless sudo OK"
 The installer copies the cluster kubeconfig to `/home/<SSH_USER>/.kube/config`,
 so `kubectl` works for that account without sudo.
 
+### 1.3 VM created on Nutanix AHV (`./deploy.sh vm`)
+
+| Item | Value |
+|---|---|
+| Source | Ubuntu 24.04 cloud image, image service name `vm_image_name` |
+| First-boot configuration | cloud-config rendered from `ansible/roles/ahv_vm/templates/cloud-config.yaml.j2` |
+| Local user | `<SSH_USER>` with `vm_user_password`, SSH key, `NOPASSWD` sudo; `ubuntu` account not created |
+| Password login | Console always; SSH while `vm_ssh_password_auth=true` |
+| Static network | `/etc/netplan/50-cloud-init.yaml`; cloud-init network rendering disabled in `/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg` |
+
+```bash
+cloud-init status --long                 # done / error, with the failing module
+sudo cat /var/log/cloud-init-output.log  # output of the first boot
+passwd                                   # change the local password
+```
+
+cloud-init runs once per VM. Changing the inventory later does not touch an
+existing VM; delete it in Prism Central and run `./deploy.sh vm` again.
+
 ---
 
 ## 2. Kubernetes and storage
 
 | Item | Value |
 |---|---|
-| Distribution | RKE2, pinned release tag in `rke2_version` (Kubernetes 1.35) |
+| Distribution | RKE2, pinned release tag in `rke2_version` (Kubernetes 1.36) |
 | CNI | canal; `rke2-ingress-nginx` disabled (Envoy Gateway is the ingress) |
 | Kubeconfig (root) | `/etc/rancher/rke2/rke2.yaml` |
 | Binaries | `/var/lib/rancher/rke2/bin/{kubectl,crictl,ctr}` symlinked into `/usr/local/bin` |

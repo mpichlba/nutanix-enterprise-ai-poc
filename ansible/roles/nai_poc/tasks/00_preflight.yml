@@ -17,7 +17,7 @@
 - name: Check architecture
   ansible.builtin.assert:
     that: ansible_facts['architecture'] == "x86_64"
-    fail_msg: "NAI 2.8 requires an x86_64 VM, found {{ ansible_facts['architecture'] }}."
+    fail_msg: "NAI {{ nai_version }} requires an x86_64 VM, found {{ ansible_facts['architecture'] }}."
   when: not (nai_skip_os_check | bool)
 
 - name: Check that the VM address is an IPv4 address

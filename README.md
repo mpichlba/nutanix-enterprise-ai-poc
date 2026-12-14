@@ -1,17 +1,20 @@
-# Nutanix Enterprise AI 2.8 PoC installer
+# Nutanix Enterprise AI 2.9 PoC installer
 
 [![CI](https://github.com/marco-fabbri/nutanix-enterprise-ai-poc/actions/workflows/ci.yml/badge.svg)](https://github.com/marco-fabbri/nutanix-enterprise-ai-poc/actions/workflows/ci.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-24.04_LTS-E95420?logo=ubuntu&logoColor=white)
 ![Ansible](https://img.shields.io/badge/Ansible-playbook-EE0000?logo=ansible&logoColor=white)
-![Kubernetes](https://img.shields.io/badge/Kubernetes-RKE2_1.35-326CE5?logo=kubernetes&logoColor=white)
-![NAI](https://img.shields.io/badge/Nutanix_Enterprise_AI-2.8-024DA1)
+![Kubernetes](https://img.shields.io/badge/Kubernetes-RKE2_1.36-326CE5?logo=kubernetes&logoColor=white)
+![NAI](https://img.shields.io/badge/Nutanix_Enterprise_AI-2.9-024DA1)
 ![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)
 
 One Ansible playbook that turns an existing **Ubuntu 24.04 VM** into a
-**single-node Nutanix Enterprise AI (NAI) 2.8 proof of concept**: Kubernetes
+**single-node Nutanix Enterprise AI (NAI) 2.9 proof of concept**: Kubernetes
 (RKE2), storage, the operators NAI depends on, NAI itself and HTTPS access.
-Nothing in this repository talks to a hypervisor. The VM can live on Nutanix
-AHV, VMware, KVM, a public cloud or a workstation, as long as SSH reaches it.
+The VM can live on Nutanix AHV, VMware, KVM, a public cloud or a
+workstation, as long as SSH reaches it. On Nutanix AHV the playbook can
+optionally create the VM itself from the Ubuntu cloud image
+([Creating the VM on Nutanix AHV](#creating-the-vm-on-nutanix-ahv-optional));
+otherwise nothing in this repository talks to a hypervisor.
 
 **What this is not.** It is not a highly available or vendor-supported
 production design, and it does not deploy GPU workers or models. Check
@@ -32,7 +35,7 @@ flowchart TD
 
     subgraph VM[Ubuntu 24.04 VM]
         HAProxy[HAProxy: TCP passthrough] --> Envoy
-        subgraph RKE2[Single-node RKE2 · Kubernetes 1.35]
+        subgraph RKE2[Single-node RKE2 · Kubernetes 1.36]
             Envoy[Envoy Gateway: TLS termination] --> NAI[NAI core + operators]
             NAI --> DB[PostgreSQL · ClickHouse]
             DB --> RWO[(local-path RWO)]
@@ -75,12 +78,55 @@ nutanix ALL=(ALL) NOPASSWD:ALL
 ```
 
 Verify it from that account with `sudo -k -n true`. The installer does not
-create accounts, keys or sudo rules.
+create accounts, keys or sudo rules on an existing VM; the optional AHV VM
+deployment below sets all of this up through cloud-init.
 
 RKE2 uses `10.42.0.0/16` for pods and `10.43.0.0/16` for services. These are
 internal to the VM and need no VLAN, but they must not overlap the VM's LAN
 or any network the VM reaches through a VPN. Pick a VM network outside those
 ranges; the installer does not re-plan cluster networking.
+
+### Creating the VM on Nutanix AHV (optional)
+
+Instead of preparing the VM by hand, the `ahv_vm` role creates it through
+Prism Central: it clones the Ubuntu 24.04 cloud image (imported into the
+image service from `cloud-images.ubuntu.com` if missing) to a 150 GiB disk,
+sizes the VM to the baseline above and passes a cloud-config
+([template](ansible/roles/ahv_vm/templates/cloud-config.yaml.j2)) that
+
+- creates the local user `ansible_user` with the password `vm_user_password`
+  (hashed with SHA-512 on your computer; only the hash leaves it), your SSH
+  public key and passwordless sudo, and removes the image's `ubuntu` account;
+- sets hostname, time zone, locale and keyboard layout;
+- gives the VM the address `ansible_host`: as a static netplan configuration
+  (`vm_network_mode=static`, plain VLAN) or through AHV IPAM
+  (`vm_network_mode=ipam`, managed subnet).
+
+Fill in the AHV block of `inventory.example.ini` (Prism Central address and
+credentials, cluster, subnet, password, gateway, DNS), then:
+
+```bash
+./deploy.sh vm        # create the VM and wait until cloud-init has finished
+./deploy.sh install   # install NAI as usual
+```
+
+With `deploy_vm=true` in the inventory, `./deploy.sh install` does both in one
+run. An existing VM with the same name is left untouched; cloud-init applies
+the configuration on the first boot only, so delete the VM to start over.
+
+Requirements on your computer: the `nutanix.ncp` collection (in
+`requirements.yml`), the Python package `requests`, and `passlib` when Ansible
+runs on Python 3.13 or newer (for the password hash). The Prism Central
+account needs permission to create VMs and images.
+
+To create the VM by hand in Prism Central instead, paste
+[`cloud-init/user-data.example.yaml`](cloud-init/user-data.example.yaml)
+under Guest Customization → Cloud-init (Linux) after replacing its
+placeholders.
+
+AHV shows the guest the CPU features common to the cluster's hosts; check with
+`grep -o 'avx512[a-z_]*' /proc/cpuinfo | sort -u` before you try CPU
+inference endpoints.
 
 ## Where things run
 
@@ -138,12 +184,12 @@ inventory.
 
 ### 3. Check the Helm charts
 
-The `charts/` directory holds the eight Apache-2.0 chart archives the
+The `charts/` directory holds the nine Apache-2.0 chart archives the
 installer copies to the VM (Envoy Gateway, KServe, LWS, OpenTelemetry
-operator). They are vendored for reproducibility; the preflight fails if any
+operator, KAI Scheduler). They are vendored for reproducibility; the preflight fails if any
 is missing.
 
-The two NAI charts (`nai-core` and `nai-operators` 2.8.0) are covered by the
+The two NAI charts (`nai-core` and `nai-operators` 2.9.0) are covered by the
 Nutanix EULA and are **not part of this repository**. The preflight reads the
 index of the official Nutanix Helm repository (the same `index.yaml` that
 `helm repo add ntnx-charts https://nutanix.github.io/helm-releases` uses),
@@ -171,8 +217,10 @@ cluster UID you need to generate a licence on the Nutanix portal.
 
 ## What has been verified
 
-Last full acceptance run: 2026-09-26, stock Ubuntu Server 24.04.5 cloud
-image on a KVM VM (16 vCPU, 48 GiB, 150 GiB), Ansible from macOS.
+Last full acceptance run: 2026-09-26 with NAI 2.8.0, stock Ubuntu Server
+24.04.5 cloud image on a KVM VM (16 vCPU, 48 GiB, 150 GiB), Ansible from
+macOS. The move to NAI 2.9.0 (Kubernetes 1.36, KAI Scheduler, Envoy Gateway
+1.10) has not had a full acceptance run yet.
 
 | Scenario | Result |
 |---|---|
@@ -188,8 +236,8 @@ archive into the RKE2 containerd (tested with a small archive, not with a
 full NAI bundle).
 
 Not verified: a full NAI image bundle end to end, model deployment on GPU
-nodes, and any hypervisor-specific behaviour, since the installer never
-talks to one.
+nodes, any hypervisor-specific behaviour, and the optional AHV VM deployment
+(`ahv_vm` role), which was added after the last acceptance run.
 
 ## TLS modes
 
@@ -230,7 +278,7 @@ Renewal is up to you.
   `http://minio.minio-system.svc.cluster.local:9000` with the credentials from
   the inventory. Use it as the S3 endpoint when importing a model from a bucket.
 
-Re-run any phase with tags: `preflight`, `system`, `k8s`, `storage`,
+Re-run any phase with tags: `vm`, `preflight`, `system`, `k8s`, `storage`,
 `prereqs`, `bundle`, `nai`, `ingress`.
 
 ```bash
@@ -242,7 +290,7 @@ kubectl cheat sheet and troubleshooting notes.
 
 ## Trying a CPU inference endpoint
 
-NAI 2.8 can serve small models on CPU, which is enough to exercise the whole
+NAI 2.9 can serve small models on CPU, which is enough to exercise the whole
 flow on this VM (tested with the setup below; the VM must expose AVX-512, see
 the requirements table).
 
@@ -282,24 +330,28 @@ memory in our test.
 
 To chat with the endpoint from the console, set `deploy_nai_labs=true` in the
 inventory and re-run `./deploy.sh install --tags nai`: NAI Labs (a preview
-feature) adds a Chat application that talks to your endpoints.
+feature) adds a Chat application that talks to your endpoints. On 2.9 the
+same switch also turns on the NAI Labs semantic router, which the chart
+enables by default (1 vCPU, 2 GiB); the installer leaves it off otherwise to
+keep the single node within its CPU budget.
 
 ## Pinned versions and why
 
 | Component | Version | Note |
 |---|---|---|
-| RKE2 | `v1.35.8+rke2r1` | An explicit release tag. Release *channels* are resolved by `update.rke2.io` at install time, which makes runs non-reproducible and fails outright when that service is down. NAI 2.8 requires Kubernetes 1.35. |
-| Helm | `v4.0.5` | The version the NAI 2.8 guide names. |
-| cert-manager | `v1.19.3` | Version named by the NAI 2.8 guide; Gateway API support enabled for the Let's Encrypt HTTP-01 solver. |
-| CloudNativePG | `0.28.0` | PostgreSQL operator used by NAI. |
+| RKE2 | `v1.36.7+rke2r1` | An explicit release tag. Release *channels* are resolved by `update.rke2.io` at install time, which makes runs non-reproducible and fails outright when that service is down. NAI 2.9 requires Kubernetes 1.36. |
+| Helm | `v4.0.5` | Named by the NAI 2.8 guide; the 2.9 guide names no Helm version. |
+| cert-manager | `v1.20.3` | Minimum version in the NAI 2.9 release notes; Gateway API support enabled for the Let's Encrypt HTTP-01 solver. |
+| CloudNativePG | `0.29.0` | PostgreSQL operator used by NAI (minimum chart version for 2.9). |
 | MinIO | `bitnamilegacy/minio:2025.7.23-debian-12-r5` | MinIO withdrew its community images from Docker Hub and quay.io in September 2026; this is the last public AGPL build. Set `deploy_minio=false` to leave it out. |
-| Envoy Gateway | `v1.8.1` | Vendored chart, installed with the extension-server and rate-limit configuration from the NAI 2.8 guide. |
+| Envoy Gateway | `v1.10.0` | Vendored chart, installed with the extension-server and rate-limit configuration from the NAI 2.9 guide. |
 | KServe | `v0.19.0` | CRDs and controllers (RawDeployment mode), vendored charts. |
-| LeaderWorkerSet | `0.8.0` | Vendored chart. |
+| LeaderWorkerSet | `0.10.0` | Vendored chart. |
+| KAI Scheduler | `v0.17.0` | Vendored chart. New in NAI 2.9: nai-core creates a KAI `Queue` and places endpoints through it. |
 | OpenTelemetry operator | `0.114.1` | Vendored chart. |
 | local-path provisioner | `v0.0.28` | Default RWO StorageClass. |
 | NFS subdir provisioner | chart `4.0.18` | RWX StorageClass on the local export. |
-| kube-prometheus-stack | chart `82.13.6` | Prometheus Operator CRDs and node-exporter only, as in the guide; Prometheus, Grafana and Alertmanager stay off. |
+| kube-prometheus-stack | chart `87.16.0` | Prometheus Operator CRDs and node-exporter only, as in the guide; Prometheus, Grafana and Alertmanager stay off. |
 
 All versions live in `ansible/roles/nai_poc/defaults/main.yml`.
 
@@ -338,5 +390,5 @@ Nutanix software and third-party components retain their own terms. The NAI
 Helm charts and container images are covered by the Nutanix EULA and are
 fetched from Nutanix sources at install time; they are not redistributed
 here. The vendored charts in `charts/` are Apache-2.0 projects (Envoy
-Gateway, KServe, LeaderWorkerSet, OpenTelemetry operator). This automation
+Gateway, KServe, LeaderWorkerSet, OpenTelemetry operator, KAI Scheduler). This automation
 grants no product entitlement.

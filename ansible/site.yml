@@ -1,8 +1,12 @@
 ---
 # =============================================================================
-# Nutanix Enterprise AI 2.8 single-node PoC installer
-# Runs against an existing Ubuntu 24.04 VM listed in inventory.ini.
+# Nutanix Enterprise AI 2.9 single-node PoC installer
+# Runs against the Ubuntu 24.04 VM listed in inventory.ini. With
+# deploy_vm=true the VM is first created on Nutanix AHV (ansible/vm.yml).
 # =============================================================================
+
+- name: Create the VM on Nutanix AHV (only with deploy_vm=true)
+  ansible.builtin.import_playbook: vm.yml
 
 - name: Install Nutanix Enterprise AI PoC on an existing Ubuntu VM
   hosts: nai_nodes

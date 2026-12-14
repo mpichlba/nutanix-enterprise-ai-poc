@@ -1,0 +1,92 @@
+---
+# =============================================================================
+# ahv_vm role defaults
+#
+# Creates the Ubuntu 24.04 VM for the PoC on Nutanix AHV through Prism
+# Central, from the Ubuntu cloud image and a cloud-config (cloud-init) that
+# creates a local user with a password. Runs only with deploy_vm=true; the
+# VM address is the host's ansible_host from inventory.ini.
+#
+# Every value can be overridden from inventory.ini ([nai_nodes:vars]) or with
+# `-e key=value`, like the nai_poc defaults.
+# =============================================================================
+
+# Off by default: the installer keeps working against an existing VM.
+# `./deploy.sh vm` sets it to true for its own run.
+deploy_vm: false
+
+# --- Prism Central (required when deploy_vm=true, no default) ---------------------
+# nutanix_host: prism-central.example.com
+# nutanix_username: admin
+# nutanix_password: ...
+nutanix_port: 9440
+nutanix_validate_certs: false
+
+# --- Placement --------------------------------------------------------------------
+# Prism Element cluster and AHV subnet names as shown in Prism Central.
+# vm_cluster_name: PE-Cluster-01
+# vm_subnet_name: VLAN100
+vm_name: "{{ inventory_hostname }}"
+vm_description: Nutanix Enterprise AI PoC (Ubuntu 24.04, created by Ansible)
+
+# --- Size (PoC baseline, see README) ------------------------------------------------
+vm_num_sockets: 16
+vm_cores_per_socket: 1
+vm_memory_gb: 48
+vm_disk_size_gb: 150
+# UEFI or LEGACY; the Ubuntu cloud image boots with both.
+vm_boot_type: UEFI
+
+# --- Ubuntu cloud image ----------------------------------------------------------
+# Name in the Prism Central image service. If no image with this name exists,
+# Prism Central downloads it from vm_image_url (it needs Internet access for
+# that; otherwise upload the .img yourself under that name).
+vm_image_name: ubuntu-24.04-server-cloudimg-amd64
+vm_image_url: https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+
+# --- Network inside the guest ---------------------------------------------------
+# static : cloud-init writes a netplan file with ansible_host/vm_ip_prefix.
+#          Use it on AHV subnets without IP address management (plain VLAN).
+# ipam   : AHV IPAM hands ansible_host to the VM over DHCP. Use it on
+#          AHV-managed subnets; vm_ip_prefix/gateway/DNS come from the subnet.
+vm_network_mode: static
+vm_ip_prefix: 24
+# vm_gateway: 192.0.2.1
+vm_dns_servers: []
+vm_dns_search: []
+
+# --- Guest OS ----------------------------------------------------------------------
+vm_hostname: "{{ inventory_hostname }}"
+vm_fqdn: ""
+vm_timezone: Europe/Vienna
+vm_locale: en_US.UTF-8
+vm_keyboard_layout: de
+# Empty list: keep systemd-timesyncd with the Ubuntu default pool.
+vm_ntp_servers: []
+
+# --- Local user created by cloud-init ------------------------------------------------
+# Defaults to the SSH account Ansible uses afterwards.
+vm_user_name: "{{ ansible_user | default('nutanix') }}"
+vm_user_gecos: NAI PoC administrator
+# Plain password (required, no default). It is hashed with SHA-512 on the
+# Ansible computer before it goes into the cloud-config; only the hash
+# reaches Prism Central and the VM.
+# vm_user_password: ...
+# Alternatively give a ready hash (openssl passwd -6) and leave the
+# password unset.
+vm_user_password_hash: ""
+# Fixed salt so that re-runs render the same hash.
+vm_user_password_salt: "{{ ((inventory_hostname ~ vm_user_name) | hash('sha256'))[:16] }}"
+# The installer needs passwordless sudo for this account.
+vm_user_sudo: "ALL=(ALL) NOPASSWD:ALL"
+# Allow SSH login with the password (console login always works).
+vm_ssh_password_auth: true
+# Public keys for the account. Ansible connects with key login, so at least
+# one key is needed; the default reads your own public key.
+vm_ssh_public_key_file: "~/.ssh/id_ed25519.pub"
+vm_ssh_authorized_keys: >-
+  {{ [lookup('ansible.builtin.file', vm_ssh_public_key_file, errors='ignore')]
+     if vm_ssh_public_key_file | length > 0 else [] }}
+
+# --- Waiting for the VM -------------------------------------------------------------
+vm_boot_timeout: 900

@@ -27,7 +27,7 @@
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
 
-# As in the NAI 2.8 guide: the Prometheus Operator CRDs plus node-exporter
+# As in the NAI 2.9 guide: the Prometheus Operator CRDs plus node-exporter
 # only; Prometheus, Grafana, kube-state-metrics and Alertmanager stay off
 # (NAI ships its own collector).
 - name: Add the prometheus-community Helm repository
@@ -137,7 +137,7 @@
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
 
-# KServe controllers, as required by the NAI 2.8 guide ("Installing KServe"):
+# KServe controllers, as required by the NAI 2.9 guide ("Installing KServe"):
 # RawDeployment mode, no ingress objects (Envoy Gateway is the ingress).
 - name: Install the KServe controller
   ansible.builtin.shell: |
@@ -161,6 +161,18 @@
   ansible.builtin.shell: |
     helm upgrade --install opentelemetry-operator {{ charts_dest }}/opentelemetry-operator-{{ otel_operator_chart_version }}.tgz \
       --namespace opentelemetry \
+      --create-namespace \
+      --wait
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+# New in NAI 2.9: nai-core creates a KAI Queue (scheduling.run.ai/v2) and
+# places inference endpoints through the KAI Scheduler, so it must exist
+# before nai-core. Images come from ghcr.io (public).
+- name: Install KAI Scheduler {{ kai_scheduler_chart_version }}
+  ansible.builtin.shell: |
+    helm upgrade --install kai-scheduler {{ charts_dest }}/kai-scheduler-{{ kai_scheduler_chart_version }}.tgz \
+      --namespace kai-scheduler \
       --create-namespace \
       --wait
   environment:
