@@ -15,12 +15,20 @@
     dest: "{{ charts_dest }}/"
     mode: '0644'
 
+# Since Gateway API 1.5 the bundle ships the ValidatingAdmissionPolicy
+# safe-upgrades.gateway.networking.k8s.io, which refuses experimental CRDs
+# on top of standard-channel ones (e.g. left behind by RKE2's Traefik).
+# NAI needs the experimental channel, so the policy is removed first and
+# filtered out of the rendered manifests.
 - name: Install Gateway API and Envoy Gateway CRDs
   ansible.builtin.shell: |
     set -o pipefail
+    kubectl delete validatingadmissionpolicybinding safe-upgrades.gateway.networking.k8s.io --ignore-not-found
+    kubectl delete validatingadmissionpolicy safe-upgrades.gateway.networking.k8s.io --ignore-not-found
     helm template {{ charts_dest }}/gateway-crds-helm-{{ envoy_gateway_chart_version }}.tgz \
       --set crds.gatewayAPI.enabled=true --set crds.gatewayAPI.channel=experimental \
       --set crds.envoyGateway.enabled=true \
+      | awk 'BEGIN { RS = "\n---\n"; ORS = "\n---\n" } !/(^|\n)kind: ValidatingAdmissionPolicy(Binding)?\n/' \
       | kubectl apply --server-side --force-conflicts -f -
   args:
     executable: /bin/bash

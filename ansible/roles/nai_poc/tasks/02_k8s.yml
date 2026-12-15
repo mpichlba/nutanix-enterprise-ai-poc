@@ -19,8 +19,11 @@
         - {{ nai_fqdn }}
       {% endif %}
       cni: canal
+      ingress-controller: none
       disable:
         - rke2-ingress-nginx
+        - rke2-traefik
+        - rke2-traefik-crd
     mode: '0600'
   notify: Restart rke2-server
 
